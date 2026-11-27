@@ -19,9 +19,9 @@ BOOT_CFLAGS ::= -target x86_64-pc-windows-msvc -fuse-ld=lld-link -mno-stack-arg-
 				-mgeneral-regs-only -Wl,-entry:_start,-subsystem:efi_application -isystem /usr/include/efi
 
 KERNEL_TARGET ::= $(BOOT_ROOT)/inr-kernel
-KERNEL_SOURCES ::= kernel/main.cpp
+KERNEL_SOURCES ::= kernel/init.cpp kernel/main.cpp kernel/lib/std/string.cpp kernel/lib/memory/Mem.cpp kernel/lib/kgraphics/KText.cpp
 
-KERNEL_CXXFLAGS ::= -target x86_64-unknown-none-elf -mno-red-zone -Wl,-T,kernel/kernel_script.ld -mcmodel=kernel
+KERNEL_CXXFLAGS ::= -target x86_64-unknown-none-elf -mno-red-zone -Wl,-T,kernel/kernel_script.ld -mcmodel=kernel -Ikernel/include
 
 all: $(BOOT_TARGET) $(KERNEL_TARGET)
 

@@ -12,7 +12,10 @@
 #define BOOT_PARAMS_FB_VENDOR_UEFI_GOP 0x1
 
 struct boot_params {
-    uintptr_t base_vaddr;
+    void* identity_map_start;
+    void* identity_map_end;
+    void* kernel_addr_start;
+    void* vaddr_cr3;
     void* acpi_address;
     struct kernel_memory_map memory_map;
     struct graphics_info {

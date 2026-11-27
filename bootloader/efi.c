@@ -816,7 +816,8 @@ __attribute__((aligned(0x1000), naked)) void jump_and_switch_cr3(void* cr3_addr,
 }
 
 EFI_STATUS _start(EFI_HANDLE _imgHandleArg, EFI_SYSTEM_TABLE* _sysTableArg) {
-    if(init_globals(_imgHandleArg, _sysTableArg)) return EFI_ABORTED;
+    if(init_globals(_imgHandleArg, _sysTableArg))
+        die_prebs_exit("Couldn't initiate globals");
     dbg_enumerate_ct();
 
     void* acpi_addr = get_acpi_address();
@@ -874,7 +875,7 @@ EFI_STATUS _start(EFI_HANDLE _imgHandleArg, EFI_SYSTEM_TABLE* _sysTableArg) {
     struct efi_memory_map efi_mmap;
     if(obtain_memory_map(&efi_mmap)) {
         free(kernelBuffer);
-        return EFI_ABORTED;
+        die_prebs_exit("Couldn't get the memory map");
     }
 
 #define KSPACE_ADDR 0xFFFF800000000000
@@ -1019,17 +1020,26 @@ EFI_STATUS _start(EFI_HANDLE _imgHandleArg, EFI_SYSTEM_TABLE* _sysTableArg) {
     pml4[(KSPACE_ADDR & PAGE_PML4_MASK) >> PAGE_PML4_SHIFT] =
         (uintptr_t)gib_dirs | 0b11;
 
+    uintptr_t ident_map_end = 0;
+
     for(unsigned i = 0; i < gibs; i++) {
         uintptr_t addr = (uintptr_t)(1 << 30) * (uintptr_t)i;
         gib_dirs[i] = addr | 0b10000011;
+        if(nx_bit) {
+            gib_dirs[i] |= 1ULL << 63;
+        }
+        ident_map_end = addr + (uintptr_t)(1 << 30);
     }
+    ident_map_end += KSPACE_ADDR;
 
     void* kernel_stack = request_pages(KERNEL_STACK_SIZE);
     struct memory_map_entry* mmap_entries =
         (struct memory_map_entry*)request_pages(pagesNeededForMMap);
 
     struct boot_params* bp = (struct boot_params*)request_page();
-    bp->base_vaddr = KSPACE_ADDR;
+    bp->identity_map_start = (void*)KSPACE_ADDR;
+    bp->identity_map_end = (void*)ident_map_end;
+    bp->vaddr_cr3 = (char*)pml4 + KSPACE_ADDR;
     bp->acpi_address = (char*)acpi_addr + KSPACE_ADDR;
     bp->memory_map.entries =
         (struct memory_map_entry*)((char*)mmap_entries + KSPACE_ADDR);
@@ -1123,6 +1133,7 @@ EFI_STATUS _start(EFI_HANDLE _imgHandleArg, EFI_SYSTEM_TABLE* _sysTableArg) {
         die_afterbs_exit();
     }
 
+    uintptr_t kminaddr = -1;
     for(size_t i = 0; i < phdrLen; i++) {
         const struct elf64_phdr* phdr = phdrIt + i;
         if(phdr->p_type != p_type_load) continue;
@@ -1134,6 +1145,10 @@ EFI_STATUS _start(EFI_HANDLE _imgHandleArg, EFI_SYSTEM_TABLE* _sysTableArg) {
         memcpy(it, kernelBuffer + phdr->p_offset, phdr->p_filesz);
         it += phdr->p_filesz;
         memset(it, 0, (page + (pages * 0x1000)) - it);
+
+        if(phdr->p_vaddr < kminaddr) {
+            kminaddr = phdr->p_vaddr;
+        }
 
         for(size_t j = 0; j < pages; j++) {
             uintptr_t paddr = (uintptr_t)(page + (j * 0x1000));
@@ -1197,6 +1212,7 @@ EFI_STATUS _start(EFI_HANDLE _imgHandleArg, EFI_SYSTEM_TABLE* _sysTableArg) {
             }
         }
     }
+    bp->kernel_addr_start = (void*)kminaddr;
 
     trampoline_addr(pml4,
                     (void*)((const struct elf64_hdr*)kernelBuffer)->e_entry,

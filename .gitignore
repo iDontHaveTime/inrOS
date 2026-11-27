@@ -4,5 +4,7 @@ ovmf/
 .zed/
 .vscode/
 
+.cache/
+
 # Scripts should be optional.
 *.sh
